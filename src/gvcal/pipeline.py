@@ -124,6 +124,14 @@ def doctor(cfg: Config, log: Log = _log_default) -> tuple[list[Check], int]:
         if noidx:
             detail += f"; no index: {', '.join(noidx[:8])}"
         add("callset", st, detail, "index with `bcftools index` (needs write access next to the BCF)" if noidx else ("check callset.bcf" if missing else ""))
+        if present:
+            tot = sum(os.path.getsize(b) for _, b in present)
+            eph = [c for c, b in present if guards.ephemeral_prefix(b, cfg.guards.ephemeral_prefixes)]
+            add("callset size", "amber" if eph else "green", f"{tot / 2**30:,.0f} GiB = {tot / 1e9:,.0f} GB over {len(present)} files (one dataset; GiB and GB are the same thing)"
+                + (f"; READ FROM EPHEMERAL DISK for {', '.join(eph[:5])}" if eph else "; on persistent storage"), "point callset.bcf at the EBS copy (A-023)" if eph else "")
+            dups = _find_duplicates(cfg, [b for _, b in present])
+            if dups:
+                add("callset duplicate", "amber", f"another copy exists at {dups[0]} (+{len(dups) - 1} more); the configured path is used (A-023)", "")
         if old_idx:
             add("callset index age", "amber", f"index older than data for {len(old_idx)} file(s) (e.g. {old_idx[0]}); bcftools warns but reads", "re-index if the BCFs were modified after indexing")
         if present and v:
@@ -184,12 +192,23 @@ def doctor(cfg: Config, log: Log = _log_default) -> tuple[list[Check], int]:
             add(nm, "amber", "disabled", "")
             continue
         if not s.path:
-            add(nm, "amber", "no path: source skipped (A-019)", f"set labels[{s.name}].path to use it")
+            add(nm, "amber", "no path: source skipped (A-019)" + (f"; {s.note}" if s.note else ""), "" if s.note else f"set labels[{s.name}].path to use it")
+            continue
+        if cfg.excluded_by(s.path):
+            add(nm, "amber", f"path belongs to excluded data {cfg.excluded_by(s.path).name!r}: not read (A-022)", "")
             continue
         if not os.path.exists(s.path):
             add(nm, "amber", f"{s.path} not found: skipped (A-019)", "fix the path")
             continue
         add(nm, *_probe_label(s))
+
+    # excluded data (A-022): reported separately, never read
+    for e in cfg.exclusions:
+        used = [r for r, pth in cfg.input_paths().items() if cfg.excluded_by(pth) is e]
+        where = ""
+        if e.path and os.path.exists(e.path):
+            where = f"present at {e.path}"
+        add(f"excluded: {e.name}", "amber" if used else "green", f"{e.people} people; {e.reason}. " + (f"Config points at it ({', '.join(used)}): ignored. " if used else "Not referenced by the config. ") + where, "")
 
     # model scores
     if cfg.model_scores.base and cfg.model_scores.adapted:
@@ -204,6 +223,25 @@ def doctor(cfg: Config, log: Log = _log_default) -> tuple[list[Check], int]:
     log_table(checks, log)
     # Exit non-zero only if nothing can run at all: everything writes to out_dir.
     return checks, (0 if out_ok else 1)
+
+
+def _find_duplicates(cfg: Config, files: list[str], max_depth: int = 5) -> list[str]:
+    """Same-named callset files under ``callset.duplicate_search_dirs`` (bounded walk)."""
+    names = {os.path.basename(f) for f in files}
+    found = []
+    for root in cfg.callset.duplicate_search_dirs:
+        if not os.path.isdir(root):
+            continue
+        base = root.rstrip("/").count("/")
+        for d, subdirs, fs in os.walk(root):
+            if d.count("/") - base >= max_depth:
+                subdirs[:] = []
+            for f in fs:
+                if f in names and os.path.realpath(os.path.join(d, f)) not in {os.path.realpath(x) for x in files}:
+                    found.append(os.path.join(d, f))
+            if len(found) > 50:
+                return sorted(found)
+    return sorted(found)
 
 
 def _probe_label(s) -> tuple[str, str, str]:
@@ -313,6 +351,21 @@ def run_panel(cfg: Config, log: Log = _log_default, dry_run: bool = False) -> in
     outs = report.write_table(cfg, prov, pops, "population_summary", "Samples per population", summary)
     outs += report.write_table(cfg, prov, regions, "region_summary", "Samples per region", summary)
     outs += report.write_table(cfg, prov, alt, "alternative_labels", "Population count by label column", "The 78-versus-80 question (A-003): how many populations each candidate label column gives over the same samples.")
+    exc = pd.DataFrame(
+        [
+            {
+                "dataset": e.name,
+                "people": e.people,
+                "reason": e.reason,
+                "referenced_by_config": ", ".join(r for r, pth in cfg.input_paths().items() if cfg.excluded_by(pth) is e),
+                "known_path": e.path or "",
+                "present": bool(e.path and os.path.exists(e.path)),
+                "in_census": False,
+            }
+            for e in cfg.exclusions
+        ]
+    )
+    outs += report.write_table(cfg, prov, exc, "excluded_cohorts", "Data excluded from the census (reported separately)", "Recently acquired data kept out of the corpus and of every count here, so results stay comparable with the training corpus (A-022). Listed only; never read.")
     outs += report.write_table(cfg, prov, orphans, "orphans", "Samples in only one of panel and BCF", "Excluded from every count.")
     decisions = [{"id": "RT-panel-columns", "confidence": "medium" if any("fallback" in h for h in pr.resolution.how.values()) else "high", "decision": f"panel columns: {pr.resolution.describe()}", "detail": "; ".join(pr.notes)}]
     report.write_decisions(cfg, "panel", decisions)
@@ -411,12 +464,14 @@ def run_census(cfg: Config, region: str | None, workers: int | None, log: Log = 
     desc = (
         f"Coverage: {len(agg['chunks'])} of {len(res['chunks'])} planned chunks done, chromosomes {', '.join(covered) or 'none'} "
         f"(region argument: {region or 'all configured'}). Allele frequency = {cfg.census.af_source} "
-        f"({'panel-wide AC/AN over all panel samples' if cfg.census.af_source == 'global' else 'within each population'}, A-023). "
+        f"({'panel-wide AC/AN over all panel samples' if cfg.census.af_source == 'global' else 'within each population'}, A-065). "
         "Observed = alternate allele count ≥ 1 in that population. source = all: every observed variant; otherwise only variants "
         "with a label from that source; n_damaging uses the source's damaging rule (A-005)."
     )
     outs = []
     if not agg["counts"].empty:
+        agg["counts"]["af_source"] = cfg.census.af_label
+        agg["region_counts"]["af_source"] = cfg.census.af_label
         outs += report.write_table(cfg, prov, agg["counts"], "census_counts", "Census: variants per population × frequency bin", desc, lineage)
         outs += report.write_table(cfg, prov, agg["region_counts"], "census_region_counts", "Census: variants per region × frequency bin", desc + " A variant counts once per region if observed in any of its populations.", lineage)
     chunks = pd.DataFrame(
@@ -845,9 +900,15 @@ def run_gates(cfg: Config, log: Log = _log_default, dry_run: bool = False) -> in
             obs = spread.observed_spread(list(n.values()), [d[k] for k in n])
             vals = list(n.values())
             rows.append(gates_mod.gate_a_row(pub.predictor, src, grouping, len(n), sum(vals), min(vals), float(np.median(vals)), p, float(np.percentile(nullv[st], 95)) * spread.PP, float(nullv[st].mean()) * spread.PP, obs[f"{st}_pp"], pub.published_spread_pp, g.floor_multiplier, g.floor_pp, st, note=f"damaging = {rule}; published value is over 14 gnomAD/MCPS/SG10K groups, not these {len(n)} {grouping}s"))
+    for r in rows:
+        r["af_source"] = cfg.census.af_label
+        is_anchor = r["predictor"] == g.anchor_predictor and r["verdict"] != "not evaluable"
+        r["prior_internal_anchor_pp"] = g.anchor_spread_pp if r["predictor"] == g.anchor_predictor else float("nan")
+        r["distance_from_anchor_pp"] = (r["reproduced_spread_pp"] - g.anchor_spread_pp) if is_anchor else float("nan")
     desc = (
         f"Tolerance = max({g.floor_multiplier:g} × null_floor_95, {g.floor_pp:g} pp) (A-016), with the floor computed from that predictor's own labelled-variant counts per group in bin {g.gate_a_bin!r}. "
-        f"pass = |reproduced − published| ≤ tolerance. Statistic: {st} (A-001). The team's current provisional tolerance is ±0.5 pp (gate_a.yaml); compare it with the floors here. "
+        f"pass = |reproduced − published| ≤ tolerance. Statistic: {st} (A-001). af_source = {cfg.census.af_label}: bins use the callset's own AF, while the published predictors' bins used gnomAD (A-021), so this is not a like-for-like bin definition. "
+        f"Second validation target: a prior internal run reproduced {g.anchor_predictor} at {g.anchor_spread_pp} pp (distance_from_anchor_pp; VALIDATION.md §6).  The team's current provisional tolerance is ±0.5 pp (gate_a.yaml); compare it with the floors here. "
         "Predictors without scores on disk (BayesDel, ClinPred, MetaRNN come from dbNSFP, not present) are listed as not evaluable."
     )
     outs = report.write_table(cfg, prov, pd.DataFrame(rows), "gate_a_tolerance", "Gate A tolerance per published predictor", desc, {r["label_source"] for r in rows if r["label_source"]})

@@ -36,6 +36,9 @@ callset:
   # Autosomes only by default (A-025).
   chromosomes: [chr1, chr2, chr3, chr4, chr5, chr6, chr7, chr8, chr9, chr10, chr11, chr12, chr13, chr14,
                 chr15, chr16, chr17, chr18, chr19, chr20, chr21, chr22]
+  # A-023: an older callset copy may sit on /scratch (wiped on stop). doctor reports same-named
+  # files found here; the configured EBS path is always the one read.
+  duplicate_search_dirs: [/scratch]
 
 # Label sources. Entries here are merged by name with the defaults below, so a user config can
 # just give `- {name: alphamissense, path: ...}`. Missing sources are skipped (A-019).
@@ -54,6 +57,7 @@ labels:
     higher_is_damaging: true
     consequence_filter: null
     uniprot_map: null
+    note: ""
   - name: clinvar
     kind: clinvar
     path: null
@@ -68,6 +72,7 @@ labels:
     higher_is_damaging: true
     consequence_filter: missense_variant # A-033
     uniprot_map: null
+    note: ""
   - name: proteingym
     kind: proteingym
     path: null
@@ -82,6 +87,7 @@ labels:
     higher_is_damaging: true
     consequence_filter: null
     uniprot_map: null                    # entry name -> UniProt accession TSV; needed (A-050)
+    note: ""
   - name: mavedb
     kind: mavedb
     path: null
@@ -96,6 +102,38 @@ labels:
     higher_is_damaging: true
     consequence_filter: null
     uniprot_map: null
+    note: ""
+  # A-024: referenced by the team, licence-gated, not on disk. Skipped into amber, never fatal.
+  - name: splicevardb
+    kind: table
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label
+    damaging_classes: []
+    benign_classes: []
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null
+    note: "licence-gated / manual download; not on disk (A-024)"
+  - name: dbnsfp
+    kind: table
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label
+    damaging_classes: []
+    benign_classes: []
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null
+    note: "licence-gated / manual download; not on disk (A-024). Would supply BayesDel, ClinPred and MetaRNN for Gate A"
 
 # Per-variant scores from the base and adapted models (A-020). Not available yet.
 model_scores:
@@ -110,13 +148,14 @@ model_scores:
 census:
   workers: 8                 # bcftools pipelines in parallel (§6.3)
   chunk_bp: 10000000         # chromosomes are cut into chunks this long (cache + resume unit)
-  af_source: global          # global = panel-wide AF; population = within-population AF (A-023)
+  af_source: global          # global = panel-wide AF; population = within-population AF (A-065)
   af_bins:                   # half-open [lo, hi); bins may overlap
     - {name: rare, lo: 0.0, hi: 0.001}               # A-004 primary
     - {name: lt_0.01, lo: 0.0, hi: 0.01}             # A-004 sensitivity
     - {name: lt_0.0001, lo: 0.0, hi: 0.0001}         # A-004 sensitivity (structurally empty at 4,091 people)
     - {name: gate_a_window, lo: 0.001, hi: 0.01}     # A-029 the team's Gate A window
   primary_bin: rare
+  af_label: internal         # A-021: AF from the callset itself; gnomAD v4.1 is not on disk
   bcftools: bcftools
   nice: 10                   # niceness for bcftools on a shared server (A-048)
 
@@ -173,11 +212,32 @@ gates:
   floor_multiplier: 2.0      # A-016
   floor_pp: 1.0              # A-016
   gate_a_bin: gate_a_window  # A-029
+  anchor_predictor: AlphaMissense   # second validation target (brief §6.7)
+  anchor_spread_pp: 8.0             # a prior internal run reproduced AlphaMissense at 8.0 pp
   published:                 # A-044: from gv-foundation-model configs/eval/gate_a.yaml
     - {predictor: AlphaMissense, published_spread_pp: 7.9, label_source: alphamissense, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
     - {predictor: BayesDel, published_spread_pp: 23.2, label_source: null, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
     - {predictor: ClinPred, published_spread_pp: 30.3, label_source: null, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
     - {predictor: MetaRNN, published_spread_pp: 34.0, label_source: null, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
+
+# A-022: data kept out of the census so counts stay comparable with the training corpus.
+# Any input path matching a pattern is ignored and reported separately (panel/excluded_cohorts).
+exclusions:
+  - name: UAE Arab Pangenome
+    patterns: [arab_pangenome, prjna1108179]
+    path: null
+    people: 53
+    reason: complete assemblies; needs alignment to GRCh38; commercial-use terms unconfirmed; may become a test set
+  - name: Saudi (JaSaPaGe)
+    patterns: [jasapage, prjdb19680]
+    path: null
+    people: 9
+    reason: complete assemblies; same alignment and licensing caveats
+  - name: Korean (K-PanRef)
+    patterns: [kpanref, k-panref]
+    path: null
+    people: 14
+    reason: summary variant file on T2T-CHM13, not GRCh38; not usable as is
 
 guards:
   training_patterns: [corpus, train, adapt]   # §6.8; ClinVar-derived writes there always fail

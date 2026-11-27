@@ -103,7 +103,7 @@ def test_census_matches_independent_count_from_genotypes(outdir):
 
 
 def test_grouped_pass_equals_briefs_per_population_pipeline(tmp_path):
-    """A-024: the one-pass +fill-tags -S counts equal the brief's per-population command."""
+    """A-066: the one-pass +fill-tags -S counts equal the brief's per-population command."""
     bcf = str(FX / "fixture.chr22.bcf")
     panel = pd.read_csv(FX / "panel.tsv", sep="\t")
     panel = panel[panel["Sample Name"].isin(bcftools.list_samples(bcf))]
@@ -236,3 +236,53 @@ def test_region_option_limits_census(tmp_path):
     run("census", out, "--region", "chr22")
     chunks = table(out, "census/census_regions.csv")
     assert set(chunks["chrom"]) == {"chr22"}
+
+
+def test_af_source_internal_flagged_everywhere(outdir):
+    """A-021: every table header, the census and the Gate A table say af_source: internal."""
+    for rel in ("census/census_counts.csv", "spread/null_configurations.csv", "gates/gate_a_tolerance.csv"):
+        assert "# af_source: internal" in (outdir / rel).read_text()
+    assert set(table(outdir, "census/census_counts.csv")["af_source"]) == {"internal"}
+    ga = table(outdir, "gates/gate_a_tolerance.csv")
+    assert set(ga["af_source"]) == {"internal"}
+    am = ga[(ga["predictor"] == "AlphaMissense") & (ga["verdict"] != "not evaluable")]
+    assert (am["prior_internal_anchor_pp"] == 8.0).all()
+    assert np.allclose(am["distance_from_anchor_pp"], am["reproduced_spread_pp"] - 8.0)
+
+
+def test_excluded_cohorts_reported_separately(outdir):
+    exc = table(outdir, "panel/excluded_cohorts.csv")
+    assert set(exc["dataset"]) == {"UAE Arab Pangenome", "Saudi (JaSaPaGe)", "Korean (K-PanRef)"}
+    assert not exc["in_census"].any()
+
+
+def test_excluded_label_path_is_not_read(tmp_path):
+    from gvcal import config
+    from gvcal.io import labels as lab
+
+    cfg = config.load(None, {"out_dir": str(tmp_path / "o")})
+    cfg.guards.allow_ephemeral_output = True
+    d = tmp_path / "arab_pangenome"
+    d.mkdir()
+    shutil.copy(FX / "alphamissense.tsv.gz", d / "am.tsv.gz")
+    src = cfg.label("alphamissense")
+    src.path = str(d / "am.tsv.gz")
+    st = lab.build_source(cfg, src, ["chr22"])
+    assert st.status == "amber" and "excluded" in st.message
+    assert cfg.label("dbnsfp") is not None and cfg.label("splicevardb") is not None
+
+
+def test_doctor_reports_size_and_exclusions(tmp_path):
+    r = CliRunner().invoke(main, ["doctor", "--config", str(CFG), "--out", str(tmp_path / "o")])
+    assert "callset size" in r.output and "GiB" in r.output
+    assert "excluded: UAE Arab Pangenome" in r.output
+    assert "dbnsfp" in r.output and "licence-gated" in r.output
+
+
+def test_validate_reports_anchor_when_gates_exist(outdir, tmp_path):
+    from gvcal import validate as v
+
+    out = tmp_path / "V.md"
+    v.run(out, iterations=1000, anchor_csv=outdir / "gates" / "gate_a_tolerance.csv")
+    text = out.read_text()
+    assert "Gate A anchor" in text and "Closest row" in text

@@ -27,7 +27,39 @@ def _resid(vals) -> str:
     return " | ".join(f"{100 * v:+.1f}%" for v in vals)
 
 
-def run(out: Path, seed: int = 20261127, iterations: int = 10_000) -> dict:
+def _anchor_section(anchor_csv: Path | None, anchor_pp: float, predictor: str) -> list[str]:
+    lines = [
+        "",
+        "## 6. Second validation target: the Gate A anchor (brief §6.7)",
+        "",
+        f"A prior internal run reproduced {predictor} at **{anchor_pp} pp** against a published 7.9 pp. A harness result far "
+        "from that points to a pipeline discrepancy, not a gate problem. Caveats: our bins use the callset's own AF "
+        "(`af_source: internal`, A-021) over HGDP/1kGP populations, not gnomAD AF over the published 14 groups. The "
+        "prior run's grouping and damaging rule are not documented here.",
+        "",
+    ]
+    if anchor_csv is None or not anchor_csv.is_file():
+        lines.append("**Status: pending real data.** Run `gvcal gates --config <c>`, then `gvcal validate --config <c>`; "
+                     "this section then lists every evaluable row against the anchor.")
+        return lines
+    import pandas as pd
+
+    t = pd.read_csv(anchor_csv, comment="#")
+    t = t[(t["predictor"] == predictor) & (t["verdict"] != "not evaluable")]
+    if t.empty:
+        lines.append(f"**Status: not evaluable**: no {predictor} rows in `{anchor_csv}`.")
+        return lines
+    lines += [f"From `{anchor_csv}`:", "", "| grouping | damaging rule | K | reproduced (pp) | anchor (pp) | distance (pp) | null floor95 (pp) |", "|---|---|---|---|---|---|---|"]
+    for r in t.itertuples():
+        lines.append(f"| {r.grouping} | {str(r.note).split(';')[0].replace('damaging = ', '')} | {r.k_groups} | {r.reproduced_spread_pp:.2f} | {anchor_pp} | {r.reproduced_spread_pp - anchor_pp:+.2f} | {r.null_floor_95_pp:.2f} |")
+    best = t.iloc[(t["reproduced_spread_pp"] - anchor_pp).abs().argsort().iloc[0]]
+    gap = abs(best.reproduced_spread_pp - anchor_pp)
+    lines += ["", f"Closest row: {best.grouping} / {str(best.note).split(';')[0]}, {gap:.2f} pp from the anchor "
+              f"({'within' if gap <= best.null_floor_95_pp else 'outside'} its own null floor95 of {best.null_floor_95_pp:.2f} pp)."]
+    return lines
+
+
+def run(out: Path, seed: int = 20261127, iterations: int = 10_000, anchor_csv: Path | None = None, anchor_pp: float = 8.0, anchor_predictor: str = "AlphaMissense") -> dict:
     t0 = time.time()
     n = spread.PUBLISHED_N
     pub = np.array(spread.PUBLISHED_FLOOR_PP)
@@ -203,8 +235,9 @@ def run(out: Path, seed: int = 20261127, iterations: int = 10_000) -> dict:
         "- **Caveat carried from the source:** the null assumes independent binomial sampling per group at a common rate. "
         "Real variants are shared across populations and in linkage, so treat every floor as a floor on the floor.",
         "",
-        f"_Runtime: {time.time() - t0:.1f} s._",
     ]
+    lines += _anchor_section(anchor_csv, anchor_pp, anchor_predictor)
+    lines += ["", f"_Runtime: {time.time() - t0:.1f} s._"]
     out.write_text("\n".join(lines) + "\n")
     return {
         "verdict": "PASS" if verdict_ok else "MISMATCH",

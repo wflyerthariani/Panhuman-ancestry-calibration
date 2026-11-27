@@ -4,7 +4,7 @@ How it runs:
 
 1. The requested chromosomes are cut into chunks (``census.chunk_bp``, default 10 Mb).
 2. Each chunk is one bcftools pass that counts **every population at once** with
-   ``+fill-tags -S`` (A-024): ``view -S <panel> -r <chunk> | +fill-tags -S <groups> -t AC,AN |
+   ``+fill-tags -S`` (A-066): ``view -S <panel> -r <chunk> | +fill-tags -S <groups> -t AC,AN |
    query``. Same numbers as the brief's per-population pipeline, about 78× less reading.
 3. The output is streamed into pandas in blocks of 250k records and aggregated on the fly. A
    whole chromosome is never held in memory.
@@ -90,6 +90,10 @@ def plan_chunks(cfg: Config, region_arg: str | None) -> tuple[list[Chunk], list[
     exe = cfg.census.bcftools
     for chrom, a, b in parse_region_arg(region_arg, cfg.callset.chromosomes):
         bcf = cfg.bcf_for(chrom)
+        ex = cfg.excluded_by(bcf)
+        if ex is not None:
+            notes.append(f"{chrom}: {bcf} belongs to excluded data {ex.name!r} (A-022); skipped")
+            continue
         if not bcf or not os.path.exists(bcf):
             notes.append(f"{chrom}: BCF not found ({bcf}); skipped")
             continue

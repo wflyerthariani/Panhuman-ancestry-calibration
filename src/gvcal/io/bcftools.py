@@ -166,7 +166,7 @@ def census_commands(
     Equivalent to running the brief's per-population pipeline
     (``view -S <pop> | +fill-tags -t AC,AN,AF | query``) once per population. ``+fill-tags -S``
     computes AC_<group> and AN_<group> over exactly the same sample subsets, and the panel-wide
-    AC/AN over all panel samples (ASSUMPTIONS.md A-024). A test checks the equivalence.
+    AC/AN over all panel samples (ASSUMPTIONS.md A-066). A test checks the equivalence.
     """
     fmt = "%CHROM\t%POS\t%REF\t%ALT\t%INFO/AC\t%INFO/AN"
     for tag in group_tags:

@@ -399,7 +399,11 @@ def build_source(cfg: Config, src: LabelSource, chromosomes: list[str], force: b
         st.status, st.message = "amber", "disabled in config"
         return st
     if not src.path:
-        st.status, st.message = "amber", "no path configured; source skipped (A-019)"
+        st.status, st.message = "amber", f"no path configured; source skipped (A-019){'. ' + src.note if src.note else ''}"
+        return st
+    ex = cfg.excluded_by(src.path)
+    if ex is not None:
+        st.status, st.message = "amber", f"path belongs to excluded data {ex.name!r}; not read (A-022)"
         return st
     if not os.path.exists(src.path):
         st.status, st.message = "amber", f"file not found: {src.path}; source skipped (A-019)"

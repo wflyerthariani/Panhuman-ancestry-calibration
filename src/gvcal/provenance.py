@@ -124,6 +124,7 @@ class Provenance:
             f"git commit: {git_state()}",
             f"config: {self.cfg.source_path or '(built-in defaults)'} · sha256:{self.cfg.sha256()[:16]}",
             f"seed: {self.cfg.seed}",
+            f"af_source: {self.cfg.census.af_label} (allele frequencies from the callset itself; gnomAD v4.1 not used, A-021)",
         ]
         for role in sorted(self.inputs):
             r = self.inputs[role]

@@ -7,7 +7,7 @@ name = "panhuman-ancestry-calibration"
 version = "0.2.0"
 description = "gvcal: null distributions and power for ancestry-spread gates (CPU only). Also ships ancal, the AVI data-readiness pipeline."
 # gvcal targets Python 3.12 (brief §2.8) and is tested on it. The bound stays at 3.11 so the
-# existing `ancal` conda environment (Python 3.11) can still install this package (ASSUMPTIONS.md A-022).
+# existing `ancal` conda environment (Python 3.11) can still install this package (ASSUMPTIONS.md A-064).
 requires-python = ">=3.11"
 # gvcal's runtime dependencies, pinned to the versions it was tested with.
 dependencies = [

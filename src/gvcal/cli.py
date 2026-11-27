@@ -51,12 +51,18 @@ def main():
 @click.option("--out", "out_path", type=click.Path(dir_okay=False), default=None, help="Where to write VALIDATION.md (default: repository root).")
 @click.option("--seed", type=int, default=20261127)
 @click.option("--iterations", type=int, default=10_000)
-def validate(out_path, seed, iterations):
+@click.option("--config", "config_path", type=click.Path(dir_okay=False), default=None, help="Optional: also report the Gate A anchor from this run's gates output.")
+def validate(out_path, seed, iterations, config_path):
     """Reproduce the published noise-floor table (§7.1). Needs no config and no data."""
     from . import validate as v
 
     out = Path(out_path) if out_path else Path(__file__).resolve().parents[2] / "VALIDATION.md"
-    res = v.run(out, seed=seed, iterations=iterations)
+    anchor_csv, apred, app = None, "AlphaMissense", 8.0
+    if config_path:
+        cfg = config_mod.load(config_path)
+        anchor_csv = Path(cfg.out_dir) / "gates" / "gate_a_tolerance.csv"
+        apred, app = cfg.gates.anchor_predictor, cfg.gates.anchor_spread_pp
+    res = v.run(out, seed=seed, iterations=iterations, anchor_csv=anchor_csv, anchor_pp=app, anchor_predictor=apred)
     b = res["best_pinned"]
     w = res["joint_winner"]
     click.echo(f"validate: {res['verdict']}: published floor = null {w.summary} of {w.statistic}, K={w.k}, p=0.25 (joint fit, worst column {100 * w.max_abs_rel:.1f}%)")

@@ -20,26 +20,34 @@ needs no GPU and no network access, and it never modifies its inputs.
 
 ```bash
 gvcal validate                                           # ~10 s, no data needed
-gvcal doctor --config config/local.yaml                  # ~30 s
-gvcal census --config config/local.yaml --region chr22   # time this, then extrapolate
-gvcal census --config config/local.yaml                  # hours: run detached (nohup)
+gvcal doctor --config config/local.yaml                  # ~2 s
+gvcal census --config config/local.yaml --region chr22   # ~10 min: time this, then extrapolate
+gvcal census --config config/local.yaml                  # ~3.5 h: run detached (nohup)
 gvcal spread --config config/local.yaml && gvcal gates --config config/local.yaml
 ```
+
+Runtimes measured on the 16-vCPU data server, 27 Nov 2026, with 8 workers:
+
+- `doctor`: 1.5 s.
+- First `labels` build: 2.2 min, 4.8 GB peak RAM. It reads 71M AlphaMissense rows once; later runs use the cache.
+- chr22 census: 8.1 min.
+- Genome-wide census: about 3.5 h, extrapolated from chr22 by file size (chr22 is 1/64 of the 337 GiB).
 
 For the full set, run `gvcal kinship`, `gvcal power` and `gvcal report` after the census.
 `scripts/run_full.sh config/local.yaml` runs everything in order: chr22 first, then
 genome-wide. Every command takes `--config`, `--out`, `--seed`, `--verbose` and `--dry-run`.
 
-## Setup
+## Setup (new server)
 
 ```bash
-mamba env create -f environment-gvcal.yml     # Python 3.12, numpy/scipy/pandas/pyarrow, bcftools
-conda activate gvcal
-pip install -e . --no-deps
-cp config/example-local.yaml config/local.yaml # edit paths; only changed keys are needed
-gvcal validate && gvcal doctor --config config/local.yaml
-pytest -q                                      # about 20 s, on a synthetic fixture
+git clone <this repo> && cd <repo> && git checkout gvcal-toolkit
+scripts/setup_env.sh          # Miniforge if needed, the gvcal env, tests, validate (~5 min)
+$EDITOR config/local.yaml     # created from config/example-local.yaml: check every path
+gvcal doctor --config config/local.yaml
 ```
+
+Manual equivalent: `mamba env create -f environment-gvcal.yml && conda activate gvcal && pip
+install -e . --no-deps && pytest -q`. The tests run in about 30 s on the synthetic fixture.
 
 `config/default.yaml` documents every setting. The example config already points at the
 team's data server layout.
@@ -97,7 +105,7 @@ Outputs go to `<out_dir>/<stage>/` as CSV (with a provenance header) plus Markdo
    `spread/null_configurations`: small populations dominate a max−min floor.
 3. **Which scope and which bin?** `census/census_regions` lists the chromosomes covered. A
    `--region chr22` run gives chr22-only counts, which are about 2% of the genome and make the
-   floors much higher. The AF bin is the panel's own frequency (ASSUMPTIONS.md A-023), not
+   floors much higher. The AF bin is the panel's own frequency (ASSUMPTIONS.md A-065), not
    gnomAD's.
 
 ## Hard rules the code enforces

@@ -33,10 +33,10 @@ logged per run in `<out>/<stage>/decisions.json`; the run report lists them too.
 | A-018 | Chromosomes normalised to `chr`-prefixed names | high |
 | A-019 | A missing or unusable label source is skipped and the run continues | high |
 | A-020 | Model scores absent: the Gate B observed comparison is a labelled placeholder | high |
-| A-021 | The existing `ancal` pipeline is kept as a separate package | high |
-| A-022 | Package allows Python ≥ 3.11 but pins gvcal's dependencies and targets 3.12 | high |
-| A-023 | AF bins use the panel-wide AF, not each population's own AF | low |
-| A-024 | Census counts all populations in one `+fill-tags -S` pass per chunk | high |
+| A-021 | gnomAD v4.1 is not on disk: AF comes from our own callset, and every output is flagged `af_source: internal` | high |
+| A-022 | Arab Pangenome, Saudi JaSaPaGe and Korean K-PanRef are excluded from the census and reported separately | high |
+| A-023 | When the callset is on both EBS and `/scratch`, the EBS copy is read and the duplicate noted | high |
+| A-024 | SpliceVarDB and dbNSFP are absent (licence-gated): skipped into amber, never fatal | high |
 | A-025 | Autosomes only (chrX excluded) | medium |
 | A-026 | Weighted max−min equals unweighted; weights apply to sd and iqr | medium |
 | A-027 | Percentile methods: linear (unweighted), Hazen (weighted) | high |
@@ -75,8 +75,59 @@ logged per run in `<out>/<stage>/decisions.json`; the run report lists them too.
 | A-060 | Kinship is computed within populations only | medium |
 | A-061 | Relatives of held-out people are not removed from the training counts | medium |
 | A-062 | The census reads the server's BCFs although their indexes are older than the data | medium |
+| A-063 | The existing `ancal` pipeline is kept as a separate package | high |
+| A-064 | Package allows Python ≥ 3.11 but pins gvcal's dependencies and targets 3.12 | high |
+| A-065 | AF bins use the panel-wide AF, not each population's own AF | low |
+| A-066 | Census counts all populations in one `+fill-tags -S` pass per chunk | high |
+| A-067 | IDs A-021–A-024 now hold the brief's defaults; the four earlier entries moved to A-063–A-066 | high |
+| A-068 | Gate A anchor (AlphaMissense 8.0 pp from a prior internal run) is a second validation target, compared but not tuned to | medium |
+| A-069 | 337 GiB and "362 GB" are one dataset; doctor prints both units | high |
+| A-070 | The prior test corpora (chr19–22, all autosomes) are not used for any result | high |
 
 ---
+
+## Data availability (brief update, 27 Nov 2026)
+
+### A-021 · gnomAD v4.1 is not on disk: AF from the callset, flagged `af_source: internal`
+- **Context:** gnomAD v4.1 (~563 GB) is listed as a Gate A input but was not fetched. Fetching, stubbing or simulating it is out of scope.
+- **Chose:** every allele frequency comes from the callset itself (`+fill-tags`, A-065). Every table header carries `af_source: internal`. The census and Gate A tables have an `af_source` column. The Gate A description warns that the published predictors' bins used gnomAD AF, so bin definitions are not like-for-like.
+- **Why it matters:** for our 78 populations internal AF is the right source, because gnomAD's population labels do not match ours. It matters only for comparisons with published numbers (Gate A), which is where the flag appears.
+- **How to revisit:** if gnomAD is ever fetched, add it as an AF source and change `census.af_label`.
+- **Confidence:** high.
+
+### A-022 · Recently acquired Arab, Saudi and Korean data are excluded
+- **Context:** UAE Arab Pangenome (53 people), Saudi JaSaPaGe (9) and Korean K-PanRef (14) are on the server but deliberately not in the corpus.
+- **Chose:** `exclusions` in config lists each with path patterns. Any input path that matches (BCF, label source) is ignored, and `doctor` says so. `panel/excluded_cohorts` reports them in their own table, with `in_census = false`. None of them is a GRCh38 BCF, so none could enter the census anyway.
+- **How to revisit:** remove an entry from `exclusions` (and supply it as a callset).
+- **Confidence:** high.
+
+### A-023 · Callset on both EBS and `/scratch`: read EBS, note the duplicate
+- **Chose:** `callset.bcf` points at the EBS copy. `doctor` reports any same-named BCF under `callset.duplicate_search_dirs` (default `/scratch`) as a duplicate. It also reports amber if the configured callset itself sits on an ephemeral disk.
+- **Confidence:** high.
+
+### A-024 · SpliceVarDB and dbNSFP are absent
+- **Chose:** both appear as label sources with no path and an explanatory note. They are amber in `doctor` and `labels/label_sources`, and never fatal. Without dbNSFP, the Gate A rows for BayesDel, ClinPred and MetaRNN are "not evaluable".
+- **Confidence:** high.
+
+### A-067 · ID renumbering
+- **Context:** the updated brief prescribes A-021–A-024. The first version of this file had used those IDs for four of its own decisions, which had not been published outside the repository.
+- **Chose:** give the brief its IDs, and move the earlier entries to A-063 (`ancal` kept), A-064 (Python pins), A-065 (panel-wide AF) and A-066 (single-pass census). Every reference in the code, config and docs was updated.
+- **Confidence:** high.
+
+### A-068 · The Gate A anchor
+- **Context:** a prior internal run reproduced AlphaMissense at 8.0 pp against a published 7.9 pp. The brief treats a large departure from 8.0 as a pipeline problem.
+- **Chose:** the Gate A table carries `prior_internal_anchor_pp` and `distance_from_anchor_pp`. `gvcal validate --config <c>` adds the comparison to VALIDATION.md §6. Nothing is tuned toward 8.0. The prior run's grouping, AF source and damaging rule are not documented, and ours differ (internal AF, 78 populations, class-label rule with a top-quartile sensitivity row), so a moderate gap is expected and is reported, not hidden.
+- **How to revisit:** `gates.anchor_spread_pp`.
+- **Confidence:** medium.
+
+### A-069 · 337 GiB = 362 GB
+- **Chose:** treat the two figures as one dataset (337 × 1.0737). `doctor` prints the callset's total in both units. The old server's 22 autosomal BCFs total 337 GiB.
+- **Confidence:** high.
+
+### A-070 · Prior test corpora not used
+- **Context:** the chr19–22 (400M tokens) and all-autosome (2B tokens) corpora include related people and have no held-out set.
+- **Chose:** not read by any stage. They are useful only to cross-check runtimes by hand.
+- **Confidence:** high.
 
 ## Statistics and gate definitions
 
@@ -184,12 +235,12 @@ logged per run in `<out>/<stage>/decisions.json`; the run report lists them too.
 
 ### A-004 · Rare bin AF < 0.001, with sensitivity bins
 - **Context:** the team will confirm the real bin edges. Note that the team's `gate_b.yaml` defines `rare` as 1e-4 ≤ AF < 1e-3 in **gnomAD** frequencies over 807,162 people. Those frequencies are not on the server.
-- **Chose:** the brief's default `rare` = [0, 0.001), plus `lt_0.01` and `lt_0.0001`, on the panel's own AF (A-023). With about 4,091 people a singleton has AF 1.2e-4, so `lt_0.0001` is **structurally empty**. It is kept and reported so that the gap is visible, not hidden.
+- **Chose:** the brief's default `rare` = [0, 0.001), plus `lt_0.01` and `lt_0.0001`, on the panel's own AF (A-065). With about 4,091 people a singleton has AF 1.2e-4, so `lt_0.0001` is **structurally empty**. It is kept and reported so that the gap is visible, not hidden.
 - **Why it matters:** the bin sets the labelled count per population, and so every floor.
 - **How to revisit:** `census.af_bins`. A rerun of `gvcal census` re-reads the BCFs (a new cache signature), so allow the full census time.
 - **Confidence:** medium.
 
-### A-023 · AF bins use the panel-wide AF
+### A-065 · AF bins use the panel-wide AF
 - **Context:** the brief's census pipeline recomputes AF inside each population's samples.
 - **Problem:** a population of 6 people has AN = 12, so its smallest non-zero AF is 0.083. A within-population AF < 0.001 bin would be **empty for every observed variant in every small population**. Rare variants in small populations are exactly the ones that matter.
 - **Chose:** `census.af_source: global`. The bin is decided by the AF over all panel samples. A variant counts for a population when it is observed there (A-052). `af_source: population` remains available.
@@ -197,7 +248,7 @@ logged per run in `<out>/<stage>/decisions.json`; the run report lists them too.
 - **How to revisit:** `census.af_source`.
 - **Confidence:** low.
 
-### A-024 · One `+fill-tags -S` pass per chunk, not one pipeline per population
+### A-066 · One `+fill-tags -S` pass per chunk, not one pipeline per population
 - **Context:** the brief gives a per-population `view -S | +fill-tags | query` pipeline. Run 78 times over 337 GB, that is about 26 TB of decompression.
 - **Chose:** a single pass per 10 Mb chunk that computes AC/AN for every population at once (`+fill-tags -S groups.tsv`), parallelised over chunks with a worker pool of 8. `tests/test_gvcal_pipeline.py::test_grouped_pass_equals_briefs_per_population_pipeline` checks that it gives exactly the per-population pipeline's AC and AN. The approach comes from the `ancal` pipeline (D-042).
 - **Confidence:** high.
@@ -379,12 +430,12 @@ logged per run in `<out>/<stage>/decisions.json`; the run report lists them too.
 - **Chose:** `gates/gate_b_observed` is a placeholder row that says so. The code path (paired bootstrap of spread reduction, ΔAUROC on ClinVar) is implemented and runs once `model_scores.base` and `.adapted` are set.
 - **Confidence:** high.
 
-### A-021 · `ancal` kept
+### A-063 · `ancal` kept
 - **Context:** the repository already held `ancal`, a reviewed pipeline for a different deliverable (AVI data readiness). It does not conflict with this brief.
 - **Chose:** keep it untouched; add `gvcal` beside it (INVENTORY.md).
 - **Confidence:** high.
 
-### A-022 · Python version and pins
+### A-064 · Python version and pins
 - **Chose:** `gvcal`'s dependencies are pinned in `pyproject.toml` and `environment-gvcal.yml`, which uses Python 3.12. `requires-python >= 3.11` so the existing `ancal` env (3.11) can still install the package.
 - **Confidence:** high.
 

@@ -56,6 +56,31 @@ class CallsetConfig:
     # A path, or a template containing "{chrom}" (one BCF per chromosome).
     bcf: str | None = None
     chromosomes: list[str] = field(default_factory=lambda: list(AUTOSOMES))  # A-025
+    # A-023: an older copy of the callset may sit on /scratch. doctor looks for same-named
+    # files here and reports the duplicate; the configured (EBS) path is always the one read.
+    duplicate_search_dirs: list[str] = field(default_factory=lambda: ["/scratch"])
+
+
+@dataclass
+class Exclusion:
+    """Data deliberately kept out of the census (A-022). Matched against every input path."""
+
+    name: str = ""
+    patterns: list[str] = field(default_factory=list)  # case-insensitive substrings of a path
+    path: str | None = None  # where it lives, if known: reported separately, never read
+    people: int = 0
+    reason: str = ""
+
+
+def _default_exclusions() -> list[Exclusion]:
+    return [
+        Exclusion("UAE Arab Pangenome", ["arab_pangenome", "prjna1108179"], None, 53,
+                  "complete assemblies; needs alignment to GRCh38; commercial-use terms unconfirmed; may become a test set"),
+        Exclusion("Saudi (JaSaPaGe)", ["jasapage", "prjdb19680"], None, 9,
+                  "complete assemblies; same alignment and licensing caveats"),
+        Exclusion("Korean (K-PanRef)", ["kpanref", "k-panref"], None, 14,
+                  "summary variant file on T2T-CHM13, not GRCh38; not usable as is"),
+    ]
 
 
 @dataclass
@@ -77,6 +102,8 @@ class LabelSource:
     consequence_filter: str | None = None
     # ProteinGym: TSV mapping UniProt entry name -> accession, needed to place it on GRCh38.
     uniprot_map: str | None = None
+    # Shown when the source is skipped (e.g. why it is unavailable).
+    note: str = ""
 
 
 def _default_labels() -> list[LabelSource]:
@@ -105,6 +132,10 @@ def _default_labels() -> list[LabelSource]:
             benign_classes=["1"],
         ),
         LabelSource(name="mavedb", kind="mavedb"),
+        # A-024: referenced by the team but licence-gated and not fetchable; skipped into amber.
+        LabelSource(name="splicevardb", kind="table", note="licence-gated / manual download; not on disk (A-024)"),
+        LabelSource(name="dbnsfp", kind="table", note="licence-gated / manual download; not on disk (A-024). "
+                    "Would supply BayesDel, ClinPred and MetaRNN for Gate A"),
     ]
 
 
@@ -127,7 +158,7 @@ class ModelScoresConfig:
 class CensusConfig:
     workers: int = 8
     chunk_bp: int = 10_000_000
-    af_source: str = "global"  # global | population (A-023)
+    af_source: str = "global"  # global | population (A-065)
     af_bins: list[AFBin] = field(
         default_factory=lambda: [
             AFBin("rare", 0.0, 0.001),  # A-004 primary
@@ -137,6 +168,9 @@ class CensusConfig:
         ]
     )
     primary_bin: str = "rare"
+    # A-021: every AF in this toolkit comes from the callset itself (gnomAD v4.1 is not on disk).
+    # The label is written into every table header and the Gate A table.
+    af_label: str = "internal"
     bcftools: str = "bcftools"
     nice: int = 10  # niceness of bcftools workers (shared server, A-048)
 
@@ -218,6 +252,9 @@ class GatesConfig:
     floor_multiplier: float = 2.0  # A-016
     floor_pp: float = 1.0  # A-016
     gate_a_bin: str = "gate_a_window"  # A-029
+    # Second validation target (brief §6.7): a prior internal run reproduced AlphaMissense at 8.0 pp.
+    anchor_predictor: str = "AlphaMissense"
+    anchor_spread_pp: float = 8.0
     published: list[PublishedSpread] = field(  # A-044
         default_factory=lambda: [
             PublishedSpread("AlphaMissense", 7.9, "alphamissense", "Pathak et al. bioRxiv 2024.05.20.594987"),
@@ -253,6 +290,7 @@ class Config:
     power: PowerConfig = field(default_factory=PowerConfig)
     kinship: KinshipConfig = field(default_factory=KinshipConfig)
     gates: GatesConfig = field(default_factory=GatesConfig)
+    exclusions: list[Exclusion] = field(default_factory=_default_exclusions)
     guards: GuardsConfig = field(default_factory=GuardsConfig)
 
     # Not configuration: where the config came from (set by ``load``).
@@ -266,6 +304,16 @@ class Config:
 
     def eval_only_sources(self) -> set[str]:
         return {s.name for s in self.labels if s.eval_only or s.kind == "clinvar"}
+
+    def excluded_by(self, path: str | None) -> Exclusion | None:
+        """The exclusion (A-022) whose pattern appears in ``path``, if any."""
+        if not path:
+            return None
+        low = str(path).lower()
+        for e in self.exclusions:
+            if any(p.lower() in low for p in e.patterns if p) or (e.path and low.startswith(str(e.path).lower())):
+                return e
+        return None
 
     def bin(self, name: str) -> AFBin | None:
         return next((b for b in self.census.af_bins if b.name == name), None)

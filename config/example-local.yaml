@@ -1,5 +1,7 @@
 # Copy to config/local.yaml and edit. Only keys that differ from config/default.yaml are needed.
-# The paths below are the layout on the team's data server (checked 27 Nov 2026).
+# The paths below are the layout on the previous data server (checked 27 Nov 2026). On a new
+# server, CHECK EVERY PATH, then run `gvcal doctor --config config/local.yaml`: any red row
+# names the file and the fix.
 
 out_dir: /home/ubuntu/gvcal_runs            # persistent EBS; NOT /opt/dlami/nvme (wiped on stop)
 reference_fasta: /home/ubuntu/gv-foundation-model/data/raw/grch38_reference/Homo_sapiens_assembly38.fasta
@@ -37,3 +39,22 @@ power:
 
 census:
   workers: 8
+
+# Known locations of the excluded datasets (A-022), so doctor and panel/excluded_cohorts can
+# report them as present. They are never read.
+exclusions:
+  - name: UAE Arab Pangenome
+    patterns: [arab_pangenome, prjna1108179]
+    path: /home/ubuntu/gv-foundation-model/data/raw/arab_pangenome
+    people: 53
+    reason: complete assemblies; needs alignment to GRCh38; commercial-use terms unconfirmed; may become a test set
+  - name: Saudi (JaSaPaGe)
+    patterns: [jasapage, prjdb19680]
+    path: /home/ubuntu/gv-foundation-model/data/raw/jasapage_saudi
+    people: 9
+    reason: complete assemblies; same alignment and licensing caveats
+  - name: Korean (K-PanRef)
+    patterns: [kpanref, k-panref]
+    path: /home/ubuntu/gv-foundation-model/data/raw/kpanref
+    people: 14
+    reason: summary variant file on T2T-CHM13, not GRCh38; not usable as is
