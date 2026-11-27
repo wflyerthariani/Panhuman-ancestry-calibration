@@ -1,0 +1,45 @@
+# Config for the synthetic fixture (tests and `scripts/run_full.sh --fixture`).
+# Paths are relative to this file. out_dir is given on the command line (--out).
+seed: 20261127
+reference_fasta: ref.fa
+panel:
+  path: panel.tsv
+callset:
+  bcf: "fixture.{chrom}.bcf"
+  chromosomes: [chr21, chr22]
+labels:
+  - name: alphamissense
+    path: alphamissense.tsv.gz
+  - name: clinvar
+    path: clinvar.vcf.gz
+census:
+  workers: 2
+  chunk_bp: 30000
+  nice: 0
+  # 20 people: the smallest non-zero allele frequency is 1/40, so the bins are scaled up.
+  af_bins:
+    - {name: rare, lo: 0.0, hi: 0.1}
+    - {name: lt_0.3, lo: 0.0, hi: 0.3}
+    - {name: gate_a_window, lo: 0.05, hi: 0.3}
+  primary_bin: rare
+spread:
+  iterations: 400
+  illustrative_k: [3, 14]
+  illustrative_n: [100, 1000]
+  large_k: 2
+effect:
+  iterations: 300
+  delta_step_pp: 1.0
+  delta_max_pp: 5.0
+  rho_calls: [0.8]
+power:
+  auroc_bootstrap_iterations: 100
+  holdout:
+    existing: holdout.tsv
+kinship:
+  regions: [chr21, chr22]
+  min_af: 0.05
+  min_spacing_bp: 1
+  near_empty_max: 1
+guards:
+  allow_ephemeral_output: true   # pytest writes under /tmp on Linux

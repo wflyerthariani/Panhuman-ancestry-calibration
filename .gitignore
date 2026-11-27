@@ -18,3 +18,8 @@ __pycache__/
 .pytest_cache/
 .snakemake/
 .DS_Store
+
+# gvcal: machine-specific config and default output directories
+config/local.yaml
+gvcal_out/
+gvcal_fixture_out/

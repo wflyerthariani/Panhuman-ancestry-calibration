@@ -1,0 +1,246 @@
+# gvcal default configuration. Every knob, with its default and the ASSUMPTIONS.md entry that
+# justifies it. These values are also built into the code (src/gvcal/config.py), and a test
+# checks the two agree, so a user config only needs the keys it changes. Copy
+# config/example-local.yaml rather than this file.
+#
+# Relative paths are resolved against the directory of the config file that contains them.
+
+# Where everything is written. Must be persistent storage: /scratch, /mnt/nvme, /tmp,
+# /opt/dlami/nvme are refused (§2.3). Must not look like a training corpus when ClinVar is read.
+out_dir: ./gvcal_out
+# Seeds every random stream (§2.7). Same seed + config + inputs -> byte-identical tables.
+seed: 20261127
+# Uncompressed FASTA with a .fai. Only used to check label REF alleles (build sanity, §6.4).
+reference_fasta: null
+
+panel:
+  # Sample -> population -> region table (TSV; .csv by extension).
+  path: null
+  # Explicit column names; anything unset is auto-detected from aliases (src/gvcal/io/columns.py).
+  # Keys: sample_id, population, region.
+  columns: {}
+  # Optional list of sample IDs to keep (first whitespace-separated field; '#' lines ignored).
+  keep_list: null
+  # Other population-label columns whose level counts are reported beside the chosen one (A-003).
+  alternative_population_columns:
+    - population
+    - hgdp_tgp_meta.Population
+    - original_population
+  # If the auto-detected region column is more than this fraction missing, the next alias that
+  # is not is used instead, and the switch is recorded (A-046).
+  max_region_missing_fraction: 0.5
+
+callset:
+  # A BCF path, or a template with {chrom} for one file per chromosome. Each needs a .csi/.tbi.
+  bcf: null
+  # Autosomes only by default (A-025).
+  chromosomes: [chr1, chr2, chr3, chr4, chr5, chr6, chr7, chr8, chr9, chr10, chr11, chr12, chr13, chr14,
+                chr15, chr16, chr17, chr18, chr19, chr20, chr21, chr22]
+  # A-023: an older callset copy may sit on /scratch (wiped on stop). doctor reports same-named
+  # files found here; the configured EBS path is always the one read.
+  duplicate_search_dirs: [/scratch]
+
+# Label sources. Entries here are merged by name with the defaults below, so a user config can
+# just give `- {name: alphamissense, path: ...}`. Missing sources are skipped (A-019).
+labels:
+  - name: alphamissense
+    kind: alphamissense
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label          # A-005
+    damaging_classes: [likely_pathogenic]
+    benign_classes: [likely_benign, ambiguous]
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null
+    note: ""
+  - name: clinvar
+    kind: clinvar
+    path: null
+    enabled: true
+    eval_only: true                      # forced true for kind clinvar (§2.2)
+    columns: {}
+    damaging_rule: class_label
+    damaging_classes: [Pathogenic, Likely_pathogenic, Pathogenic/Likely_pathogenic]
+    benign_classes: [Benign, Likely_benign, Benign/Likely_benign]
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: missense_variant # A-033
+    uniprot_map: null
+    note: ""
+  - name: proteingym
+    kind: proteingym
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label           # DMS_score_bin 0 = below the assay's fitness cutoff
+    damaging_classes: ["0"]
+    benign_classes: ["1"]
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null                    # entry name -> UniProt accession TSV; needed (A-050)
+    note: ""
+  - name: mavedb
+    kind: mavedb
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label
+    damaging_classes: []
+    benign_classes: []
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null
+    note: ""
+  # A-024: referenced by the team, licence-gated, not on disk. Skipped into amber, never fatal.
+  - name: splicevardb
+    kind: table
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label
+    damaging_classes: []
+    benign_classes: []
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null
+    note: "licence-gated / manual download; not on disk (A-024)"
+  - name: dbnsfp
+    kind: table
+    path: null
+    enabled: true
+    eval_only: false
+    columns: {}
+    damaging_rule: class_label
+    damaging_classes: []
+    benign_classes: []
+    score_cutoff: null
+    score_quantile: null
+    higher_is_damaging: true
+    consequence_filter: null
+    uniprot_map: null
+    note: "licence-gated / manual download; not on disk (A-024). Would supply BayesDel, ClinPred and MetaRNN for Gate A"
+
+# Per-variant scores from the base and adapted models (A-020). Not available yet.
+model_scores:
+  base: null
+  adapted: null
+  columns: {}
+  higher_is_damaging: true
+  call_rule: quantile        # quantile | cutoff
+  call_quantile: 0.75        # top quartile of the base model's scores, applied to both models
+  call_cutoff: null
+
+census:
+  workers: 8                 # bcftools pipelines in parallel (§6.3)
+  chunk_bp: 10000000         # chromosomes are cut into chunks this long (cache + resume unit)
+  af_source: global          # global = panel-wide AF; population = within-population AF (A-065)
+  af_bins:                   # half-open [lo, hi); bins may overlap
+    - {name: rare, lo: 0.0, hi: 0.001}               # A-004 primary
+    - {name: lt_0.01, lo: 0.0, hi: 0.01}             # A-004 sensitivity
+    - {name: lt_0.0001, lo: 0.0, hi: 0.0001}         # A-004 sensitivity (structurally empty at 4,091 people)
+    - {name: gate_a_window, lo: 0.001, hi: 0.01}     # A-029 the team's Gate A window
+  primary_bin: rare
+  af_label: internal         # A-021: AF from the callset itself; gnomAD v4.1 is not on disk
+  bcftools: bcftools
+  nice: 10                   # niceness for bcftools on a shared server (A-048)
+
+spread:
+  primary_statistic: max_min # A-001 (sd and iqr are always computed too)
+  iterations: 10000          # A-007
+  p_fallback: 0.247          # A-006
+  large_k: 26                # configuration 2 (A-028)
+  cutoffs: null              # null = automatic log-spaced grid for the sweep
+  primary_source: alphamissense
+  illustrative_k: [7, 8, 14, 26, 78, 80]
+  illustrative_n: [100, 250, 500, 1000, 2000, 5000, 10000, 50000]
+
+effect:                      # §5.3 min_effect_pp
+  delta_min_pp: 0.1
+  delta_max_pp: 5.0
+  delta_step_pp: 0.1
+  baseline_spread_pp: 7.9    # A-032
+  rho_calls: [0.8, 0.5, 0.95] # A-031; the first is primary
+  power_target: 0.8          # A-017
+  alpha: 0.05
+  iterations: 10000
+
+power:
+  t3_threshold: 0.6          # A-013
+  t3_confidence: 0.95
+  t3_two_sided: false        # A-036
+  base_auroc: 0.8            # A-014
+  margins: [0.01, 0.02, 0.05] # A-015
+  auroc_score_rho: 0.8       # A-034
+  auroc_bootstrap_iterations: 2000 # A-034
+  tokens_per_population: 385000000.0 # A-010
+  context_length: 1024       # A-011
+  context_length_sensitivity: [8192.0] # A-011
+  usable_genome_bases: 2875000000.0    # A-012
+  holdout:
+    fixed_fraction: 0.1      # A-039
+    fixed_count: 5           # A-039
+    train_pool: unrelated    # A-041
+    existing: null           # an already-drawn held-out list to evaluate (TSV: id, population)
+    existing_columns: {}
+
+kinship:
+  method: auto               # auto (plink2 if on PATH) | plink2 | king_numpy
+  plink2: plink2
+  cutoff: 0.0442             # A-008
+  regions: [chr20, chr21, chr22] # A-042
+  min_af: 0.05
+  min_spacing_bp: 2000
+  max_snps: 200000
+  near_empty_max: 3          # A-043
+
+gates:
+  floor_multiplier: 2.0      # A-016
+  floor_pp: 1.0              # A-016
+  gate_a_bin: gate_a_window  # A-029
+  anchor_predictor: AlphaMissense   # second validation target (brief §6.7)
+  anchor_spread_pp: 8.0             # a prior internal run reproduced AlphaMissense at 8.0 pp
+  published:                 # A-044: from gv-foundation-model configs/eval/gate_a.yaml
+    - {predictor: AlphaMissense, published_spread_pp: 7.9, label_source: alphamissense, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
+    - {predictor: BayesDel, published_spread_pp: 23.2, label_source: null, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
+    - {predictor: ClinPred, published_spread_pp: 30.3, label_source: null, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
+    - {predictor: MetaRNN, published_spread_pp: 34.0, label_source: null, source: "Pathak et al. bioRxiv 2024.05.20.594987"}
+
+# A-022: data kept out of the census so counts stay comparable with the training corpus.
+# Any input path matching a pattern is ignored and reported separately (panel/excluded_cohorts).
+exclusions:
+  - name: UAE Arab Pangenome
+    patterns: [arab_pangenome, prjna1108179]
+    path: null
+    people: 53
+    reason: complete assemblies; needs alignment to GRCh38; commercial-use terms unconfirmed; may become a test set
+  - name: Saudi (JaSaPaGe)
+    patterns: [jasapage, prjdb19680]
+    path: null
+    people: 9
+    reason: complete assemblies; same alignment and licensing caveats
+  - name: Korean (K-PanRef)
+    patterns: [kpanref, k-panref]
+    path: null
+    people: 14
+    reason: summary variant file on T2T-CHM13, not GRCh38; not usable as is
+
+guards:
+  training_patterns: [corpus, train, adapt]   # §6.8; ClinVar-derived writes there always fail
+  ephemeral_prefixes: [/scratch, /mnt/nvme, /tmp, /opt/dlami/nvme, /dev/shm, /var/tmp, /run/user,
+                       /private/tmp, /private/var/folders]
+  allow_ephemeral_output: false               # tests only
