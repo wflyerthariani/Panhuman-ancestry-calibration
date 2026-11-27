@@ -1,0 +1,18 @@
+# Conda environment for gvcal (brief §2.8): Python 3.12, the pinned scientific stack, and
+# bcftools as an external binary. Create with:  mamba env create -f environment-gvcal.yml
+name: gvcal
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12
+  - numpy=2.5.5
+  - scipy=1.18.1
+  - pandas=3.1.1
+  - pyarrow=26.0.1
+  - pyyaml=6.0.3
+  - click=8.5.1
+  - pytest=9.2.0
+  - bcftools=1.21
+  - htslib=1.21
+  - pip

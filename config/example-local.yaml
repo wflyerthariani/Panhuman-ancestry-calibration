@@ -1,0 +1,39 @@
+# Copy to config/local.yaml and edit. Only keys that differ from config/default.yaml are needed.
+# The paths below are the layout on the team's data server (checked 27 Nov 2026).
+
+out_dir: /home/ubuntu/gvcal_runs            # persistent EBS; NOT /opt/dlami/nvme (wiped on stop)
+reference_fasta: /home/ubuntu/gv-foundation-model/data/raw/grch38_reference/Homo_sapiens_assembly38.fasta
+
+panel:
+  # gnomAD HGDP+1kGP v2 metadata (4,150 rows, 191 columns).
+  path: /home/ubuntu/gv-foundation-model/data/raw/onekg_meta_v2.tsv
+  columns:
+    sample_id: s
+    # 78 labels: the column the corpus config uses (ADR-017). `population` gives 80 (A-003).
+    population: hgdp_tgp_meta.Population
+    # `region` is empty for every 1000 Genomes sample; this one is complete (A-046).
+    region: hgdp_tgp_meta.Genetic.region
+  # The 4,091-sample keep list behind the corpus (callset header has 4,099).
+  keep_list: /home/ubuntu/gv-foundation-model/configs/corpus/hgdp1kgp_v2_samples.txt
+
+callset:
+  bcf: /home/ubuntu/gv-foundation-model/data/raw/onekg_callset/hgdp.tgp.gwaspy.merged.{chrom}.merged.bcf
+
+labels:
+  - name: alphamissense
+    path: /home/ubuntu/gv-foundation-model/data/raw/alphamissense     # BGZF TSV, no extension
+  - name: clinvar
+    path: /home/ubuntu/gv-foundation-model/data/raw/clinvar           # BGZF VCF, release 2026-11-16
+  - name: proteingym
+    path: /home/ubuntu/gv-foundation-model/data/raw/proteingym        # zip of DMS CSVs
+    # uniprot_map: /path/to/entry_name_to_accession.tsv               # needed to place it on GRCh38
+  - name: mavedb
+    path: /home/ubuntu/gv-foundation-model/data/raw/mavedb            # score-set listing only
+
+power:
+  holdout:
+    # The held-out list drawn for the 26 Nov 2026 corpus build.
+    existing: /home/ubuntu/gv-foundation-model/runs/20261126-corpus-cd6d434b/heldout_samples.tsv
+
+census:
+  workers: 8

@@ -381,6 +381,15 @@ directory. See `SCALING_UP.md` section 0.
 what they can. Stages 6–11 declare only their status file to Snakemake, because a blocked
 stage writes nothing else.
 
+### gvcal toolkit (separate brief, 27 Nov 2026)
+
+**D-052 — The `gvcal` toolkit is logged in its own files.** `gvcal` (null distribution of the
+ancestry spread, gate thresholds, held-out sizing) was built from a separate brief beside
+`ancal`. Its decisions are in `ASSUMPTIONS.md` (A-001…), its validation in `VALIDATION.md`,
+and what it kept from this repository in `INVENTORY.md`, all at the repository root. It reuses
+two `ancal` findings: D-014 (78 vs 80 population labels) and D-042 (single-pass
+`+fill-tags -S` counting).
+
 ---
 
 ## 3. Known limitations (inputs to item 15)

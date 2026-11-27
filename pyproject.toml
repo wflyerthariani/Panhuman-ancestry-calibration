@@ -3,12 +3,30 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ancal"
-version = "0.1.0"
-description = "AVI ancestry-calibration audit: data-readiness pipeline (Outcome 1)"
+name = "panhuman-ancestry-calibration"
+version = "0.2.0"
+description = "gvcal: null distributions and power for ancestry-spread gates (CPU only). Also ships ancal, the AVI data-readiness pipeline."
+# gvcal targets Python 3.12 (brief §2.8) and is tested on it. The bound stays at 3.11 so the
+# existing `ancal` conda environment (Python 3.11) can still install this package (ASSUMPTIONS.md A-022).
 requires-python = ">=3.11"
+# gvcal's runtime dependencies, pinned to the versions it was tested with.
+dependencies = [
+    "numpy==2.5.5",
+    "scipy==1.18.1",
+    "pandas==3.1.1",
+    "pyarrow==26.0.1",
+    "pyyaml==6.0.3",
+    "click==8.5.1",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+plots = ["matplotlib"]
+# The ancal pipeline's extra dependencies (installed through environment.yml in practice).
+ancal = ["polars", "pydantic>=2", "requests", "fsspec", "zstandard"]
 
 [project.scripts]
+gvcal = "gvcal.cli:main"
 ancal = "ancal.cli:main"
 
 [tool.setuptools.packages.find]
