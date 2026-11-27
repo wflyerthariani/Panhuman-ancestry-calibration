@@ -131,6 +131,12 @@ def _open_text(path: str) -> io.TextIOBase:
     return open(path, "r", encoding="utf-8", errors="replace")
 
 
+def _compression(path: str) -> str | None:
+    """Compression by magic bytes, not extension: the server's label files have no extension."""
+    with open(path, "rb") as fh:
+        return "gzip" if fh.read(2) == b"\x1f\x8b" else None
+
+
 def _header_skip(path: str, header_prefix: str = "#CHROM") -> int:
     """Number of comment lines before the header line (AlphaMissense has a licence preamble)."""
     n = 0
@@ -156,6 +162,7 @@ def read_alphamissense(src: LabelSource, chunksize: int = 2_000_000) -> Iterator
         sep="\t",
         skiprows=skip,
         usecols=use,
+        compression=_compression(src.path),
         dtype={res.mapping["chrom"]: str, res.mapping["ref"]: str, res.mapping["alt"]: str},
         chunksize=chunksize,
         low_memory=False,
@@ -237,7 +244,7 @@ def read_table_source(src: LabelSource, chunksize: int = 1_000_000) -> Iterator[
     with _open_text(src.path) as fh:  # type: ignore[arg-type]
         head = fh.readline().rstrip("\n").split(sep)
     res = columns.resolve(head, columns.TABLE_LABEL_COLUMNS, src.columns, required={"chrom", "pos", "ref", "alt"}, source=f"{src.name} {src.path}")
-    for chunk in pd.read_csv(src.path, sep=sep, dtype=str, chunksize=chunksize, keep_default_na=False):
+    for chunk in pd.read_csv(src.path, sep=sep, dtype=str, chunksize=chunksize, keep_default_na=False, compression=_compression(src.path)):
         yield pd.DataFrame(
             {
                 "chrom": chunk[res.mapping["chrom"]].to_numpy(),
@@ -308,7 +315,7 @@ def read_proteingym(src: LabelSource, am: LabelSource | None) -> Iterator[pd.Dat
         am_cols = fh.readline().rstrip("\n").split("\t")
     ar = columns.resolve(am_cols, columns.ALPHAMISSENSE_COLUMNS, am.columns, required={"chrom", "pos", "ref", "alt", "uniprot_id", "protein_variant"}, source="alphamissense")
     use = [ar.mapping[k] for k in ("chrom", "pos", "ref", "alt", "uniprot_id", "protein_variant")]
-    for chunk in pd.read_csv(am.path, sep="\t", skiprows=skip, usecols=use, dtype=str, chunksize=2_000_000):
+    for chunk in pd.read_csv(am.path, sep="\t", skiprows=skip, usecols=use, dtype=str, chunksize=2_000_000, compression=_compression(am.path)):
         chunk = chunk[chunk[ar.mapping["uniprot_id"]].isin(accs)]
         if chunk.empty:
             continue

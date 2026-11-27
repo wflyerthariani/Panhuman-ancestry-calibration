@@ -15,6 +15,7 @@ GVCAL_TESTS = [
     "test_guards.py",
     "test_gvcal_config.py",
     "test_gvcal_pipeline.py",
+    "test_gvcal_labels.py",
 ]
 ANCAL_TESTS = [
     "test_budget.py",
